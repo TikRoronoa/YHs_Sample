@@ -16,33 +16,38 @@ void l2_latency_kernel(const uint32_t *stride,
     uint32_t val;
 
     // populate TLB
-    asm volatile (
-        "ld.global.cg.b32 %0, [%1];\n"
-        : "=r"(val)
-        : "l"(ldg_ptr)
-        : "memory"
-    );
+    // asm volatile (
+    //     "ld.global.cg.b32 %0, [%1];\n"
+    //     : "=r"(val)
+    //     : "l"(ldg_ptr)
+    //     : "memory"
+    // );
+    val = __ldcg(reinterpret_cast<const uint32_t *>(ldg_ptr));
 
     ldg_ptr += val;
 
-    uint32_t start;
-    uint32_t stop;
+    // uint32_t start;
+    // uint32_t stop;
 
-    asm volatile (
-        "bar.sync 0;\n"
-        "mov.u32 %0, %%clock;\n"
-        : "=r"(start) : : "memory"
-    );
+    // asm volatile (
+    //     "bar.sync 0;\n"
+    //     "mov.u32 %0, %%clock;\n"
+    //     : "=r"(start) : : "memory"
+    // );
+
+    __syncthreads();
+    uint32_t start = clock64();
+
 
     #pragma unroll
     for (int i = 0; i < ROUND; ++i) {
-        asm volatile (
-            "ld.global.cg.b32 %0, [%1];\n"
-            : "=r"(val)
-            : "l"(ldg_ptr)
-            : "memory"
-        );
-
+        // asm volatile (
+        //     "ld.global.cg.b32 %0, [%1];\n"
+        //     : "=r"(val)
+        //     : "l"(ldg_ptr)
+        //     : "memory"
+        // );
+        val = __ldcg(reinterpret_cast<const uint32_t *>(ldg_ptr));
         /*
          * dependent LDG instructions to make sure that
          * LDG latency can not be hidden by parallel LDG.
@@ -53,11 +58,14 @@ void l2_latency_kernel(const uint32_t *stride,
         ldg_ptr += val;
     }
 
-    asm volatile (
-        "bar.sync 0;\n"
-        "mov.u32 %0, %%clock;\n"
-        : "=r"(stop) : : "memory"
-    );
+    // asm volatile (
+    //     "bar.sync 0;\n"
+    //     "mov.u32 %0, %%clock;\n"
+    //     : "=r"(stop) : : "memory"
+    // );
+    __syncthreads();
+    uint32_t stop = clock64();
+
 
     clk[threadIdx.x] = stop - start;
 

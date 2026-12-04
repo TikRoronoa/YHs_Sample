@@ -1,0 +1,29 @@
+Device: NVIDIA GeForce RTX 3090 (sm_86) | L2: 6.00 MB
+[L2   -> SMEM] wait_group 0 only : 278 cycles
+[L2   -> Reg ] wait + ld.shared  : 310 cycles
+[L2   Burst8] avg per 16B        : 185 cycles
+[GMEM -> SMEM] wait_group 0 only : 512 cycles
+[GMEM -> Reg ] wait + ld.shared  : 543 cycles
+[GMEM Burst8] avg per 16B        : 213 cycles
+
+
+DRAM to register latency 518 cycles
+l2 cache to register latency 236 cycles
+shared to register memory latency 23 cycles
+
+
+1. 数据拆解与对比
+SMEM读回开销：
+    L2 -> Reg（310 cycles）减 L2 -> SMEM（278 cycles）等于 32 cycles；
+    GMEM -> Reg（543 cycles）减 GMEM -> SMEM（512 cycles）等于 31 cycles。
+    这和下面给出的 shared memory latency 23 cycles（加上 clock64 / 循环 / 指令发射等几 cycles）完全吻合。
+为什么单条 cp.async 比纯 l2 cache latency 236 慢约 ~42 cycles？
+    单条串行测试里包含了 cp.async 发射、异步组状态跟踪（commit_group + wait_group 0）、循环索引计算与记分牌等待；
+    DRAM 路径下 512 vs 518 cycles 基本处于同一量级（几百 cycles 的显存往返延迟占绝大部分）。
+Burst-8 的效果
+    L2 Burst8 从单条 278 cycles 降到均摊 185 cycles / 16B；
+    GMEM Burst8 从单条 512 cycles 降到均摊 213 cycles / 16B（降幅超过一半）。原因很直接：8 条 16B 请求一起在飞，长延迟的往返时间被多条请求共同分摊，单次均摊周期明显下降。
+
+2. 对多级流水线设计的启示
+    单条串行延迟 ~500 cycles vs 批量均摊 ~213 cycles： 在 RTX 3090 上，一旦走 DRAM/GMEM，单次往返依然是几百个 cycles 级别；只有让足够多的 cp.async 请求同时在飞并与 Tensor Core 计算重叠，才能把均摊成本压下来。
+    SMEM 读回（~23～32 cycles）远小于 GMEM 往返： 多级 SMEM stage 用来扛 GMEM -> SMEM 的几百 cycles 延迟，寄存器双缓冲则用来扛 SMEM -> Reg 的几十 cycles 延迟。

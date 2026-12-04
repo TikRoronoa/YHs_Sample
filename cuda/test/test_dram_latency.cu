@@ -10,7 +10,9 @@ const int DATA_SIZE = (1 << 20) * 128; // 单位是bytes
 
 const int MEM_TOTAL = (ROUND + 1) * STRIDE; // 这里的1用于warpup，填充TLB
 template <int REPEAT>
-__global__ void dram_latency_kernel(int *ptr, uint64_t *clocks, int *output) {
+__global__ __launch_bounds__(32, 1) void dram_latency_kernel(int *ptr,
+                                                             uint64_t *clocks,
+                                                             int *output) {
   int tid = threadIdx.x;
   // 先warpup一次，刷一下TLB
   int value_first = __ldcg(ptr + tid);
@@ -28,30 +30,31 @@ __global__ void dram_latency_kernel(int *ptr, uint64_t *clocks, int *output) {
   __syncthreads();
   auto t_end = clock64();
   clocks[tid] = t_end - t_start;
-  output[tid] = value;
+  // dummy write back
+  if (value == 0) {
+    output[tid] = value;
+  }
 }
 
 template <int BLOCKSIZE> __global__ void flushL2(int *x, int *y) {
   int warp_id = threadIdx.x / 32;
   int lane_id = threadIdx.x % 32;
   int index = blockIdx.x * BLOCKSIZE + warp_id * 32 + lane_id;
-  int value = __ldcg(x + index);
+  int value;
+  // for (int i = 0; i < 32; ++i) {
+    value = __ldcg(x + index);
+  // }
+
   if (threadIdx.x == 0 && blockIdx.x == 0)
     *y = value;
 }
+
+
 void flush() {
-
   int *x;
-//   int *y;
   cudaMalloc(&x, DATA_SIZE);
-//   cudaMalloc(&y, sizeof(int));
   cudaMemset(x, 0, DATA_SIZE);//这样就可以flush掉L2，不需要再读一遍了
-
-//   int n = DATA_SIZE / sizeof(int);
-//   flushL2<128><<<n / 128, 128>>>(x, y);
-
   cudaFree(x);
-//   cudaFree(y);
 }
 
 int main() {
@@ -69,7 +72,7 @@ int main() {
   uint64_t *clocks_device;
   cudaMalloc(&ptr_device, MEM_TOTAL * sizeof(int));
   cudaMalloc(&clocks_device, THREADS * sizeof(uint64_t));
-  cudaMalloc(&output, THREADS*sizeof(int));
+  cudaMalloc(&output, THREADS * sizeof(int));
   // 构造输入
   for (int i = 0; i < MEM_TOTAL; ++i) {
     ptr[i] = STRIDE;
@@ -89,8 +92,7 @@ int main() {
              cudaMemcpyDeviceToHost);
 
   // 统计clocks中的数据
-  printf("DRAM latency %llu cycles\n",
-    (unsigned long long)(clocks[0] / ROUND));
+  printf("DRAM latency %llu cycles\n", (unsigned long long)(clocks[0] / ROUND));
   // free
   // free host mem
   cudaFreeHost(ptr);

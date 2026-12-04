@@ -21,8 +21,7 @@ bool check(const float *A, const float *B, const float *C, int m, int n, int k) 
             sum += A[i * k + p] * B[j + p * n];
         }
         if (std::fabs(sum - C[i * n + j]) / std::fabs(sum) > 1e-5f) {
-            printf("C[%d][%d] not match, %f vs %f
-", i, j, sum, C[i * n + j]);
+            printf("C[%d][%d] not match, %f vs %f", i, j, sum, C[i * n + j]);
             return false;
         }
         return true;
